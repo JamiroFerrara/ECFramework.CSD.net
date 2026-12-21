@@ -18,6 +18,7 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
     {
         return await Try<Response<E>>(async () =>
         {
+            await Hooks.RunPreRead<E>(this);
             var ctx = this.ctx;
             var res = new Response<E>();
 
@@ -53,6 +54,7 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
     {
         return await Try<Response<E>>(async () =>
         {
+            await Hooks.RunPreRead<E>(this);
             var ctx = this.ctx;
             // Get the queryable entity set
             IQueryable<E> query = ctx.Set<E>();

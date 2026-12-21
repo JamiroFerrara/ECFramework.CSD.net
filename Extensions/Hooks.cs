@@ -38,6 +38,20 @@ public sealed class PreLogicalDeleteAttribute : HookAttribute { }
 public sealed class LogicalDeleteAttribute : HookAttribute { }
 public sealed class ErrorAttribute : HookAttribute { }
 
+// Verb groups. Read fires for each item a GetItem or GetPage returns. Write fires on both create
+// and update, so an upsert runs it once whichever way it goes.
+public sealed class ReadAttribute : HookAttribute { }
+public sealed class PreWriteAttribute : HookAttribute { }
+public sealed class WriteAttribute : HookAttribute { }
+
+// Runs before the read query, when there is no item yet: the method takes only the context, and
+// the attribute names the entity it fires for. Throwing stops the read.
+public sealed class PreReadAttribute : HookAttribute
+{
+    public Type Entity { get; }
+    public PreReadAttribute(Type entity) => Entity = entity;
+}
+
 // Global lifecycle hooks. A hook for T fires for every item that is a T, so one hook on an
 // interface covers every entity implementing it.
 public static class Hooks
@@ -53,6 +67,7 @@ public static class Hooks
     static readonly List<Func<object, IHookContext, Task>> preLogicalDelete = new();
     static readonly List<Func<object, IHookContext, Task>> logicalDelete = new();
     static readonly List<Action<Exception, IHookContext>> error = new();
+    static readonly List<(Type Entity, Func<IHookContext, Task> Hook)> preRead = new();
 
     // ── Runners ──
     public static Task RunGetItem(object item, IHookContext context) => Run(getItem, item, context);
@@ -66,6 +81,13 @@ public static class Hooks
     public static Task RunPreLogicalDelete(object item, IHookContext context) => Run(preLogicalDelete, item, context);
     public static Task RunLogicalDelete(object item, IHookContext context) => Run(logicalDelete, item, context);
     public static void RunError(Exception exception, IHookContext context) => error.ForEach(x => x(exception, context));
+
+    public static async Task RunPreRead<E>(IHookContext context)
+    {
+        foreach (var (entity, hook) in preRead)
+            if (entity.IsAssignableFrom(typeof(E)))
+                await hook(context);
+    }
 
     static async Task Run(List<Func<object, IHookContext, Task>> hooks, object item, IHookContext context)
     {
@@ -95,6 +117,16 @@ public static class Hooks
                 error.Add(BindDelegate<Action<Exception, IHookContext>>(method, attribute));
                 break;
 
+            case PreReadAttribute read:
+                if (method.ReturnType == typeof(Task))
+                    preRead.Add((read.Entity, BindDelegate<Func<IHookContext, Task>>(method, attribute)));
+                else
+                {
+                    var sync = BindDelegate<Action<IHookContext>>(method, attribute);
+                    preRead.Add((read.Entity, context => { sync(context); return Task.CompletedTask; }));
+                }
+                break;
+
             default:
                 var parameter = method.GetParameters().FirstOrDefault()?.ParameterType;
                 if (parameter == null)
@@ -108,7 +140,7 @@ public static class Hooks
                     typeof(Hooks)
                         .GetMethod(nameof(AddTyped), BindingFlags.NonPublic | BindingFlags.Static)!
                         .MakeGenericMethod(parameter)
-                        .Invoke(null, new object[] { ListOf(attribute), method, attribute });
+                        .Invoke(null, new object[] { method, attribute });
                 }
                 catch (TargetInvocationException e) when (e.InnerException != null)
                 {
@@ -118,36 +150,49 @@ public static class Hooks
         }
     }
 
-    static void AddTyped<TArg>(List<Func<object, IHookContext, Task>> hooks, MethodInfo method, HookAttribute attribute)
+    static void AddTyped<TArg>(MethodInfo method, HookAttribute attribute)
     {
+        Func<TArg, IHookContext, Task> hook;
         if (method.ReturnType == typeof(Task))
-        {
-            var hook = BindDelegate<Func<TArg, IHookContext, Task>>(method, attribute);
-            hooks.Add((item, context) => item is TArg typed ? hook(typed, context) : Task.CompletedTask);
-        }
+            hook = BindDelegate<Func<TArg, IHookContext, Task>>(method, attribute);
         else
         {
-            var hook = BindDelegate<Action<TArg, IHookContext>>(method, attribute);
-            hooks.Add((item, context) =>
-            {
-                if (item is TArg typed) hook(typed, context);
-                return Task.CompletedTask;
-            });
+            var sync = BindDelegate<Action<TArg, IHookContext>>(method, attribute);
+            hook = (item, context) => { sync(item, context); return Task.CompletedTask; };
         }
+
+        Func<object, IHookContext, Task> typed = (item, context) => item is TArg t ? hook(t, context) : Task.CompletedTask;
+
+        // A page arrives as one list: Read runs the item hook on each of its rows.
+        if (attribute is ReadAttribute)
+        {
+            getItem.Add(typed);
+            getPage.Add(async (page, context) =>
+            {
+                foreach (var item in (System.Collections.IEnumerable)page)
+                    await typed(item, context);
+            });
+            return;
+        }
+
+        foreach (var list in ListsOf(attribute))
+            list.Add(typed);
     }
 
-    static List<Func<object, IHookContext, Task>> ListOf(HookAttribute attribute) => attribute switch
+    static List<Func<object, IHookContext, Task>>[] ListsOf(HookAttribute attribute) => attribute switch
     {
-        GetItemAttribute => getItem,
-        GetPageAttribute => getPage,
-        PreCreateAttribute => preCreate,
-        CreateAttribute => create,
-        PreUpdateAttribute => preUpdate,
-        UpdateAttribute => update,
-        PreDeleteAttribute => preDelete,
-        DeleteAttribute => delete,
-        PreLogicalDeleteAttribute => preLogicalDelete,
-        LogicalDeleteAttribute => logicalDelete,
+        GetItemAttribute => new[] { getItem },
+        GetPageAttribute => new[] { getPage },
+        PreCreateAttribute => new[] { preCreate },
+        CreateAttribute => new[] { create },
+        PreUpdateAttribute => new[] { preUpdate },
+        UpdateAttribute => new[] { update },
+        PreWriteAttribute => new[] { preCreate, preUpdate },
+        WriteAttribute => new[] { create, update },
+        PreDeleteAttribute => new[] { preDelete },
+        DeleteAttribute => new[] { delete },
+        PreLogicalDeleteAttribute => new[] { preLogicalDelete },
+        LogicalDeleteAttribute => new[] { logicalDelete },
         _ => throw new ArgumentException($"Unknown hook attribute {attribute.GetType().Name}"),
     };
 
