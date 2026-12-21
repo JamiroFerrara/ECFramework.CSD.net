@@ -19,6 +19,7 @@ public interface IHookContext
 
 // A static method marked with one of these is a hook. Its parameters give the entity it fires
 // for, its return type gives sync (void) or async (Task); Hooks.Register binds it at startup.
+// It may sit in any class of the app, a shared partial or one of its own.
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public abstract class HookAttribute : Attribute { }
 
