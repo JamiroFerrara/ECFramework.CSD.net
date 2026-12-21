@@ -95,28 +95,29 @@ public static class Hooks
     public static void UpdateAsync<T>(Func<T, IHookContext, Task> hook) => AddAsync(updateAsync, hook);
     public static void DeleteAsync<T>(Func<T, IHookContext, Task> hook) => AddAsync(deleteAsync, hook);
 
-    // Runs every HookGroup registration in the entry assembly. Call once at startup.
+    // Runs every ECHooks registration in the entry assembly. Call once at startup.
     public static void Register()
     {
         var groups = Assembly.GetEntryAssembly()!.GetTypes()
-            .Where(t => typeof(HookGroup).IsAssignableFrom(t) && t != typeof(HookGroup));
+            .Where(t => typeof(ECHooks).IsAssignableFrom(t) && t != typeof(ECHooks));
 
         // The registrations are static field initializers, which only run once the type is touched.
         foreach (var group in groups)
             RuntimeHelpers.RunClassConstructor(group.TypeHandle);
 
-        HookGroup.RunAll();
+        ECHooks.RunAll();
     }
 }
 
-// Base for the consumer's hook files. Each file is a partial of one subclass and registers
-// through a static field, so adding a file is what adds its hooks:
+// Base for the consumer's hook files. A partial class cannot span assemblies, so the
+// consumer declares one class deriving this, and each hook file is a partial of it that
+// registers through a static field; adding a file is what adds its hooks:
 //
-//     public partial class AppHooks : HookGroup
+//     public partial class AppHooks : ECHooks
 //     {
 //         static readonly bool _timestamps = Add(() => Hooks.Create<IModifiable>((x, _) => x.ModDate = DateTime.Now));
 //     }
-public abstract class HookGroup
+public abstract class ECHooks
 {
     static readonly List<Action> registrations = new();
 
