@@ -36,16 +36,8 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
                 .AsNoTracking()
                 .FirstOrDefaultAsync(token);
 
-            var found = res.item != null;
-
             if (res.item == null)
                 res.item = new E();
-
-            // A cacheable read answers 304 before the get-item hooks run: the
-            // ETag carries the row and its updated timestamp.
-            if (CanCacheRead() &&
-                WriteCacheHeaders(BuildEtag(found ? 1 : 0, found ? UpdatedTimestampOf(res.item) : null, found ? GetEntityId(res.item) : null)))
-                return res;
 
             await Hooks.RunGetItem(res.item, this);
             HydrateNavigationIdsString(res.item);
@@ -80,13 +72,7 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
 
             var token = HttpContext?.RequestAborted ?? CancellationToken.None;
 
-            // Counted before the page query so a revalidating request can be
-            // answered with 304 before any rows are read.
             var count = await query.CountAsync(token);
-
-            if (CanCacheRead() &&
-                WriteCacheHeaders(await BuildEtagAsync(query, count, token)))
-                return res;
 
             // Single query: one round-trip, the join de-duplicates in memory.
             res.items = (await query

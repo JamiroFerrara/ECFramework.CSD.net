@@ -37,21 +37,6 @@ public sealed class PreLogicalDeleteAttribute : HookAttribute { }
 public sealed class LogicalDeleteAttribute : HookAttribute { }
 public sealed class ErrorAttribute : HookAttribute { }
 
-// Caching is opt-in per entity: the method answers whether this request may be cached.
-public sealed class CacheReadAttribute : HookAttribute
-{
-    public Type Entity { get; }
-    public CacheReadAttribute(Type entity) => Entity = entity;
-}
-
-// Names the timestamp property whose newest value is the ETag of a cached page. Returns null when
-// the entity has none, and the ETag then falls back to the row count.
-public sealed class CacheStampAttribute : HookAttribute
-{
-    public Type Entity { get; }
-    public CacheStampAttribute(Type entity) => Entity = entity;
-}
-
 // Global lifecycle hooks. A hook for T fires for every item that is a T, so one hook on an
 // interface covers every entity implementing it.
 public static class Hooks
@@ -67,8 +52,6 @@ public static class Hooks
     static readonly List<Func<object, IHookContext, Task>> preLogicalDelete = new();
     static readonly List<Func<object, IHookContext, Task>> logicalDelete = new();
     static readonly List<Action<Exception, IHookContext>> error = new();
-    static readonly List<(Type Entity, Func<IHookContext, bool> Allow)> cacheRead = new();
-    static readonly List<(Type Entity, Func<Type, string?> Name)> cacheStamp = new();
 
     // ── Runners ──
     public static Task RunGetItem(object item, IHookContext context) => Run(getItem, item, context);
@@ -82,13 +65,6 @@ public static class Hooks
     public static Task RunPreLogicalDelete(object item, IHookContext context) => Run(preLogicalDelete, item, context);
     public static Task RunLogicalDelete(object item, IHookContext context) => Run(logicalDelete, item, context);
     public static void RunError(Exception exception, IHookContext context) => error.ForEach(x => x(exception, context));
-
-    // Caching is opt-in: with no hook for E, or none that allows this request, reads are never cached.
-    public static bool CanCacheRead<E>(IHookContext context)
-        => cacheRead.Any(h => h.Entity.IsAssignableFrom(typeof(E)) && h.Allow(context));
-
-    public static string? CacheStampProperty(Type entity)
-        => cacheStamp.Where(h => h.Entity.IsAssignableFrom(entity)).Select(h => h.Name(entity)).FirstOrDefault(n => n != null);
 
     static async Task Run(List<Func<object, IHookContext, Task>> hooks, object item, IHookContext context)
     {
@@ -114,14 +90,6 @@ public static class Hooks
     {
         switch (attribute)
         {
-            case CacheReadAttribute read:
-                cacheRead.Add((read.Entity, BindDelegate<Func<IHookContext, bool>>(method, attribute)));
-                break;
-
-            case CacheStampAttribute stamp:
-                cacheStamp.Add((stamp.Entity, BindDelegate<Func<Type, string?>>(method, attribute)));
-                break;
-
             case ErrorAttribute:
                 error.Add(BindDelegate<Action<Exception, IHookContext>>(method, attribute));
                 break;
