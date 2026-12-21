@@ -144,10 +144,13 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
                 {
                     HydrateNavigationIds(item);
                     query.Add(item);
-                    await Hooks.RunCreate(item, this);
+                    await Hooks.RunPreCreate(item, this);
                 }
 
             await ctx.SaveChangesAsync();
+            if (items != null)
+                foreach (var item in items)
+                    await Hooks.RunCreate(item, this);
             res.items = items;
 
             return res;
@@ -181,9 +184,10 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
             if (res.item != null)
             {
                 SyncNavigationCollections(req.Item, res.item);
-                await Hooks.RunUpdate(req.Item, this);
+                await Hooks.RunPreUpdate(req.Item, this);
                 ctx.Entry(res.item).CurrentValues.SetValues(req.Item);
                 await ctx.SaveChangesAsync();
+                await Hooks.RunUpdate(res.item, this);
             }
 
             //TODO: Multiupdates
@@ -221,8 +225,9 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
                 dbSet = action(dbSet);
                 dbSet.Add(item);
 
-                await Hooks.RunCreate(item, this);
+                await Hooks.RunPreCreate(item, this);
                 await ctx.SaveChangesAsync();
+                await Hooks.RunCreate(item, this);
 
                 res.item = item;
                 return res;
@@ -234,10 +239,11 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
                 throw new Exception($"{typeof(E).Name} with Id {id.Value} was not found");
 
             SyncNavigationCollections(item, existing);
-            await Hooks.RunUpdate(item, this);
+            await Hooks.RunPreUpdate(item, this);
 
             ctx.Entry(existing).CurrentValues.SetValues(item);
             await ctx.SaveChangesAsync();
+            await Hooks.RunUpdate(existing, this);
 
             res.item = item;
             return res;
@@ -269,18 +275,22 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
             //This is a test edit
 
             //Multi Delete
+            var removed = new List<E>();
             if (req.Items != null)
                 foreach (var item in req.Items)
                 {
                     var found_item = dbSet.FirstOrDefault(e => e == item);
                     if (found_item != null)
                     {
-                        await Hooks.RunDelete(found_item, this);
+                        await Hooks.RunPreDelete(found_item, this);
                         dbSet.Remove(found_item);
+                        removed.Add(found_item);
                     }
                 }
 
             await ctx.SaveChangesAsync();
+            foreach (var item in removed)
+                await Hooks.RunDelete(item, this);
 
             // res.canRead = CanRead(actions);
             // res.canWrite = CanWrite(actions);
@@ -308,11 +318,12 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
                 req.Items = await query.ToListAsync();
             }
 
-            await Hooks.RunLogicalDelete(res.item, this);
+            await Hooks.RunPreLogicalDelete(res.item, this);
 
             //TODO: Multi logical delete
 
             await ctx.SaveChangesAsync();
+            await Hooks.RunLogicalDelete(res.item, this);
 
             // res.canRead = CanRead(actions);
             // res.canWrite = CanWrite(actions);

@@ -80,12 +80,13 @@ public partial class EntityController<E> : Controller where E : class, new()
 
         HydrateNavigationIds(item);
         query.Add(item);
-        await Hooks.RunCreate(item, this);
+        await Hooks.RunPreCreate(item, this);
 
         if (item is IModifiable modifiable)
             modifiable.ModDate = DateTime.Now;
 
         await ctx.SaveChangesAsync();
+        await Hooks.RunCreate(item, this);
         res.item = item;
 
         return res;

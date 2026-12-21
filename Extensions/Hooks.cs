@@ -26,9 +26,14 @@ public abstract class HookAttribute : Attribute { }
 // satisfies for every E that is a T.
 public sealed class GetItemAttribute : HookAttribute { }
 public sealed class GetPageAttribute : HookAttribute { }
+// Pre hooks run before the save and may still change the item; the plain ones run after it.
+public sealed class PreCreateAttribute : HookAttribute { }
 public sealed class CreateAttribute : HookAttribute { }
+public sealed class PreUpdateAttribute : HookAttribute { }
 public sealed class UpdateAttribute : HookAttribute { }
+public sealed class PreDeleteAttribute : HookAttribute { }
 public sealed class DeleteAttribute : HookAttribute { }
+public sealed class PreLogicalDeleteAttribute : HookAttribute { }
 public sealed class LogicalDeleteAttribute : HookAttribute { }
 public sealed class ErrorAttribute : HookAttribute { }
 
@@ -45,9 +50,13 @@ public static class Hooks
 {
     static readonly List<Func<object, IHookContext, Task>> getItem = new();
     static readonly List<Func<object, IHookContext, Task>> getPage = new();
+    static readonly List<Func<object, IHookContext, Task>> preCreate = new();
     static readonly List<Func<object, IHookContext, Task>> create = new();
+    static readonly List<Func<object, IHookContext, Task>> preUpdate = new();
     static readonly List<Func<object, IHookContext, Task>> update = new();
+    static readonly List<Func<object, IHookContext, Task>> preDelete = new();
     static readonly List<Func<object, IHookContext, Task>> delete = new();
+    static readonly List<Func<object, IHookContext, Task>> preLogicalDelete = new();
     static readonly List<Func<object, IHookContext, Task>> logicalDelete = new();
     static readonly List<Action<Exception, IHookContext>> error = new();
     static readonly List<(Type Entity, Func<IHookContext, bool> Allow)> cacheRead = new();
@@ -55,9 +64,13 @@ public static class Hooks
     // ── Runners ──
     public static Task RunGetItem(object item, IHookContext context) => Run(getItem, item, context);
     public static Task RunGetPage<E>(List<E> page, IHookContext context) => Run(getPage, page, context);
+    public static Task RunPreCreate(object item, IHookContext context) => Run(preCreate, item, context);
     public static Task RunCreate(object item, IHookContext context) => Run(create, item, context);
+    public static Task RunPreUpdate(object item, IHookContext context) => Run(preUpdate, item, context);
     public static Task RunUpdate(object item, IHookContext context) => Run(update, item, context);
+    public static Task RunPreDelete(object item, IHookContext context) => Run(preDelete, item, context);
     public static Task RunDelete(object item, IHookContext context) => Run(delete, item, context);
+    public static Task RunPreLogicalDelete(object item, IHookContext context) => Run(preLogicalDelete, item, context);
     public static Task RunLogicalDelete(object item, IHookContext context) => Run(logicalDelete, item, context);
     public static void RunError(Exception exception, IHookContext context) => error.ForEach(x => x(exception, context));
 
@@ -142,9 +155,13 @@ public static class Hooks
     {
         GetItemAttribute => getItem,
         GetPageAttribute => getPage,
+        PreCreateAttribute => preCreate,
         CreateAttribute => create,
+        PreUpdateAttribute => preUpdate,
         UpdateAttribute => update,
+        PreDeleteAttribute => preDelete,
         DeleteAttribute => delete,
+        PreLogicalDeleteAttribute => preLogicalDelete,
         LogicalDeleteAttribute => logicalDelete,
         _ => throw new ArgumentException($"Unknown hook attribute {attribute.GetType().Name}"),
     };
