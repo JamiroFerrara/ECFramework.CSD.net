@@ -38,8 +38,8 @@ public sealed class PreLogicalDeleteAttribute : HookAttribute { }
 public sealed class LogicalDeleteAttribute : HookAttribute { }
 public sealed class ErrorAttribute : HookAttribute { }
 
-// Verb groups. Read fires for each item a GetItem or GetPage returns. Write fires on both create
-// and update, so an upsert runs it once whichever way it goes.
+// Verb groups. Read fires for each item a GetItem or GetPage returns. Write fires on every verb
+// that changes data: create, update, delete and logical delete. An upsert runs it once.
 public sealed class ReadAttribute : HookAttribute { }
 public sealed class PreWriteAttribute : HookAttribute { }
 public sealed class WriteAttribute : HookAttribute { }
@@ -187,8 +187,8 @@ public static class Hooks
         CreateAttribute => new[] { create },
         PreUpdateAttribute => new[] { preUpdate },
         UpdateAttribute => new[] { update },
-        PreWriteAttribute => new[] { preCreate, preUpdate },
-        WriteAttribute => new[] { create, update },
+        PreWriteAttribute => new[] { preCreate, preUpdate, preDelete, preLogicalDelete },
+        WriteAttribute => new[] { create, update, delete, logicalDelete },
         PreDeleteAttribute => new[] { preDelete },
         DeleteAttribute => new[] { delete },
         PreLogicalDeleteAttribute => new[] { preLogicalDelete },
