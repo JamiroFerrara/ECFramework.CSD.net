@@ -28,6 +28,7 @@ public static class Hooks
     static readonly List<Action<object, IHookContext>> delete = new();
     static readonly List<Action<object, IHookContext>> logicalDelete = new();
     static readonly List<Action<Exception, IHookContext>> error = new();
+    static readonly List<(Type Entity, Func<IHookContext, bool> Allow)> cacheRead = new();
 
     static readonly List<Func<object, IHookContext, Task>> createAsync = new();
     static readonly List<Func<object, IHookContext, Task>> updateAsync = new();
@@ -41,6 +42,10 @@ public static class Hooks
     public static void RunDelete(object item, IHookContext context) => Run(delete, item, context);
     public static void RunLogicalDelete(object item, IHookContext context) => Run(logicalDelete, item, context);
     public static void RunError(Exception exception, IHookContext context) => error.ForEach(x => x(exception, context));
+
+    // Caching is opt-in: with no hook for E, or none that allows this request, reads are never cached.
+    public static bool CanCacheRead<E>(IHookContext context)
+        => cacheRead.Any(h => h.Entity.IsAssignableFrom(typeof(E)) && h.Allow(context));
 
     public static Task RunCreateAsync(object item, IHookContext context) => RunAsync(createAsync, item, context);
     public static Task RunUpdateAsync(object item, IHookContext context) => RunAsync(updateAsync, item, context);
@@ -81,6 +86,10 @@ public static class Hooks
     public static void Delete(Action<object, IHookContext> hook) => Delete<object>(hook);
     public static void LogicalDelete(Action<object, IHookContext> hook) => LogicalDelete<object>(hook);
     public static void Error(Action<Exception, IHookContext> hook) => error.Add(hook);
+
+    // Allows GetItem/GetPage of entities that are a T to answer with Cache-Control, an ETag
+    // and 304. The hook owns the Vary header, since it knows which request headers decide.
+    public static void CacheRead<T>(Func<IHookContext, bool> allow) => cacheRead.Add((typeof(T), allow));
 
     public static void CreateAsync<T>(Func<T, IHookContext, Task> hook) => AddAsync(createAsync, hook);
     public static void UpdateAsync<T>(Func<T, IHookContext, Task> hook) => AddAsync(updateAsync, hook);

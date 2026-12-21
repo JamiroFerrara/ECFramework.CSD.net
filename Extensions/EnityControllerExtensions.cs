@@ -356,22 +356,13 @@ public partial class EntityController<E> where E : class, new()
         return null;
     }
 
-    // ── Catalogue response caching ────────────────────────────────────
-    // Public catalogue reads change seldom and are the hot path, so they are
-    // cacheable for a minute at the edge and revalidate for ten more. Only the
-    // controllers whose rows are public catalogue data take part: User, Cart
-    // and the other per-session entities stay uncached, and so does anything on
-    // an admin or credential-carrying route.
-    private const string CatalogueCacheControl = "public, max-age=60, stale-while-revalidate=600";
-
-    private static readonly HashSet<string> CatalogueControllers = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Asset", "Audio", "Artist", "Entity", "Event", "Hero", "Picture",
-        "Rig", "SamplePack", "SectionVisibility", "Tag", "Tutorial", "Video", "VinylRelease",
-    };
+    // ── Read response caching ─────────────────────────────────────────
+    // Off unless a Hooks.CacheRead hook allows it for the entity: which rows are
+    // public and which requests are anonymous is the consumer's knowledge.
+    private const string ReadCacheControl = "public, max-age=60, stale-while-revalidate=600";
 
     [NonAction]
-    private bool CanCacheCatalogueRead()
+    private bool CanCacheRead()
     {
         if (ControllerContext?.ActionDescriptor is not ControllerActionDescriptor descriptor)
             return false;
@@ -381,38 +372,18 @@ public partial class EntityController<E> where E : class, new()
         if (descriptor.ActionName != nameof(_GetPage) && descriptor.ActionName != nameof(_GetItem))
             return false;
 
-        if (!CatalogueControllers.Contains(descriptor.ControllerName))
-            return false;
-
-        // A credential-bearing request is not anonymous — the admin and account
-        // views hit the same controllers with a Clerk token attached — so it is
-        // never marked publicly cacheable.
-        if (Request.Headers.ContainsKey("Authorization") || Request.Headers.ContainsKey("X-Clerk-Id"))
-            return false;
-
-        var path = Request.Path.Value ?? string.Empty;
-        if (path.Contains("admin", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        foreach (var key in Request.Query.Keys)
-            if (key.Contains("token", StringComparison.OrdinalIgnoreCase))
-                return false;
-
-        return true;
+        return Hooks.CanCacheRead<E>(this);
     }
 
     /// <summary>
-    /// Writes the catalogue freshness headers and reports whether the caller's
+    /// Writes the freshness headers and reports whether the caller's
     /// `If-None-Match` already holds this representation (then the response is
     /// answered 304 and carries no body).
     /// </summary>
     [NonAction]
-    private bool WriteCatalogueCacheHeaders(string etag)
+    private bool WriteCacheHeaders(string etag)
     {
-        Response.Headers["Cache-Control"] = CatalogueCacheControl;
-        // The cache decision itself depends on the credentials, so a proxy must
-        // keep authenticated requests out of the anonymous entry.
-        Response.Headers["Vary"] = "Authorization, X-Clerk-Id";
+        Response.Headers["Cache-Control"] = ReadCacheControl;
         Response.Headers["ETag"] = etag;
 
         var ifNoneMatch = Request.Headers["If-None-Match"].ToString();
@@ -443,7 +414,7 @@ public partial class EntityController<E> where E : class, new()
     }
 
     [NonAction]
-    private static string BuildCatalogueEtag(int count, DateTime? updated, Guid? id = null)
+    private static string BuildEtag(int count, DateTime? updated, Guid? id = null)
     {
         var raw = updated.HasValue
             ? string.Create(CultureInfo.InvariantCulture, $"{count}:{updated.Value.Ticks}")
@@ -457,8 +428,8 @@ public partial class EntityController<E> where E : class, new()
     }
 
     [NonAction]
-    private static async Task<string> BuildCatalogueEtagAsync(IQueryable<E> query, int count, CancellationToken token)
-        => BuildCatalogueEtag(count, await MaxUpdatedAsync(query, token));
+    private static async Task<string> BuildEtagAsync(IQueryable<E> query, int count, CancellationToken token)
+        => BuildEtag(count, await MaxUpdatedAsync(query, token));
 
     /// <summary>
     /// The newest timestamp on the queried set, used as the freshness half of

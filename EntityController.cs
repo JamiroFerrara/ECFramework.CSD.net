@@ -41,10 +41,10 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
             if (res.item == null)
                 res.item = new E();
 
-            // Catalogue reads answer 304 without paying for the S3 presigns: the
+            // A cacheable read answers 304 before the get-item hooks run: the
             // ETag carries the row and its updated timestamp.
-            if (CanCacheCatalogueRead() &&
-                WriteCatalogueCacheHeaders(BuildCatalogueEtag(found ? 1 : 0, found ? UpdatedTimestampOf(res.item) : null, found ? GetEntityId(res.item) : null)))
+            if (CanCacheRead() &&
+                WriteCacheHeaders(BuildEtag(found ? 1 : 0, found ? UpdatedTimestampOf(res.item) : null, found ? GetEntityId(res.item) : null)))
                 return res;
 
             Hooks.RunGetItem(res.item, this);
@@ -84,8 +84,8 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
             // answered with 304 before any rows are read.
             var count = await query.CountAsync(token);
 
-            if (CanCacheCatalogueRead() &&
-                WriteCatalogueCacheHeaders(await BuildCatalogueEtagAsync(query, count, token)))
+            if (CanCacheRead() &&
+                WriteCacheHeaders(await BuildEtagAsync(query, count, token)))
                 return res;
 
             // Single query: one round-trip, the join de-duplicates in memory.
