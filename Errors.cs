@@ -22,7 +22,7 @@ public partial class EntityController<E> : Controller where E : class, new()
             Response.Headers.Remove("Vary");
 
             res.error = e.Message + ":" + e.InnerException;
-            Injectables.RunError(e, this);
+            Hooks.RunError(e, this);
             return res;
         }
     }

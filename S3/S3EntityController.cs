@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Builder;
 public partial class EntityController<E> : Controller where E : class, new()
 {
     public IAmazonS3 s3Client;
+    DbContext IHookContext.ctx => ctx;
+    IAmazonS3 IHookContext.s3Client => s3Client;
     private IHubContext<S3UploadProgressHub, IS3UploadProgressHub> hubContext;
 
     public EntityController(IHubContext<S3UploadProgressHub, IS3UploadProgressHub> hubContext, IAmazonS3 s3Client, DbContext ctx, IConfiguration configuration)
@@ -78,8 +80,9 @@ public partial class EntityController<E> : Controller where E : class, new()
 
         HydrateNavigationIds(item);
         query.Add(item);
-        Injectables.RunCreate(item, this);
-        await Injectables.RunCreateAsync(item, this);
+        Hooks.RunCreate(item, this);
+        await Hooks.RunCreateAsync(item, this);
+
         if (item is IModifiable modifiable)
             modifiable.ModDate = DateTime.Now;
 

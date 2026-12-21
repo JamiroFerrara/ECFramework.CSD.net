@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 
 [Route("api/[controller]")]
 [RequestHydrationFilter]
-public partial class EntityController<E> : Controller where E : class, new()
+public partial class EntityController<E> : Controller, IHookContext where E : class, new()
 {
     public DbContext ctx;
     public EntityController(DbContext ctx, IConfiguration configuration) { this.ctx = ctx; }
@@ -47,7 +47,7 @@ public partial class EntityController<E> : Controller where E : class, new()
                 WriteCatalogueCacheHeaders(BuildCatalogueEtag(found ? 1 : 0, found ? UpdatedTimestampOf(res.item) : null, found ? GetEntityId(res.item) : null)))
                 return res;
 
-            Injectables.RunGetItem(res.item, this);
+            Hooks.RunGetItem(res.item, this);
             HydrateNavigationIdsString(res.item);
             // res.canRead = CanRead(actions);
             // res.canWrite = CanWrite(actions);
@@ -95,7 +95,7 @@ public partial class EntityController<E> : Controller where E : class, new()
                 .Take((int)req.PageSize)
                 .ToListAsync(token)) as List<E>;
 
-            Injectables.RunGetPage(res.items, this);
+            Hooks.RunGetPage(res.items, this);
             foreach (var item in res.items)
                 HydrateNavigationIdsString(item);
 
@@ -144,8 +144,8 @@ public partial class EntityController<E> : Controller where E : class, new()
                 {
                     HydrateNavigationIds(item);
                     query.Add(item);
-                    Injectables.RunCreate(item, this);
-                    await Injectables.RunCreateAsync(item, this);
+                    Hooks.RunCreate(item, this);
+                    await Hooks.RunCreateAsync(item, this);
                 }
 
             await ctx.SaveChangesAsync();
@@ -183,8 +183,8 @@ public partial class EntityController<E> : Controller where E : class, new()
             {
                 LoadNavigations(res.item);
                 SyncNavigationCollections(req.Item, res.item);
-                Injectables.RunUpdate(req.Item, this);
-                await Injectables.RunUpdateAsync(req.Item, this);
+                Hooks.RunUpdate(req.Item, this);
+                await Hooks.RunUpdateAsync(req.Item, this);
                 ctx.Entry(res.item).CurrentValues.SetValues(req.Item);
                 await ctx.SaveChangesAsync();
             }
@@ -224,8 +224,8 @@ public partial class EntityController<E> : Controller where E : class, new()
                 dbSet = action(dbSet);
                 dbSet.Add(item);
 
-                Injectables.RunCreate(item, this);
-                await Injectables.RunCreateAsync(item, this);
+                Hooks.RunCreate(item, this);
+                await Hooks.RunCreateAsync(item, this);
                 await ctx.SaveChangesAsync();
 
                 res.item = item;
@@ -239,8 +239,8 @@ public partial class EntityController<E> : Controller where E : class, new()
 
             LoadNavigations(existing);
             SyncNavigationCollections(item, existing);
-            Injectables.RunUpdate(item, this);
-            await Injectables.RunUpdateAsync(item, this);
+            Hooks.RunUpdate(item, this);
+            await Hooks.RunUpdateAsync(item, this);
 
             ctx.Entry(existing).CurrentValues.SetValues(item);
             await ctx.SaveChangesAsync();
@@ -281,8 +281,8 @@ public partial class EntityController<E> : Controller where E : class, new()
                     var found_item = dbSet.FirstOrDefault(e => e == item);
                     if (found_item != null)
                     {
-                        Injectables.RunDelete(found_item, this);
-                        await Injectables.RunDeleteAsync(found_item, this);
+                        Hooks.RunDelete(found_item, this);
+                        await Hooks.RunDeleteAsync(found_item, this);
                         dbSet.Remove(found_item);
                     }
                 }
@@ -315,7 +315,7 @@ public partial class EntityController<E> : Controller where E : class, new()
                 req.Items = await query.ToListAsync();
             }
 
-            Injectables.RunLogicalDelete(res.item, this);
+            Hooks.RunLogicalDelete(res.item, this);
 
             //TODO: Multi logical delete
 
