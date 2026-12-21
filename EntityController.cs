@@ -181,7 +181,6 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
 
             if (res.item != null)
             {
-                LoadNavigations(res.item);
                 SyncNavigationCollections(req.Item, res.item);
                 Hooks.RunUpdate(req.Item, this);
                 await Hooks.RunUpdateAsync(req.Item, this);
@@ -237,7 +236,6 @@ public partial class EntityController<E> : Controller, IHookContext where E : cl
             if (existing == null)
                 throw new Exception($"{typeof(E).Name} with Id {id.Value} was not found");
 
-            LoadNavigations(existing);
             SyncNavigationCollections(item, existing);
             Hooks.RunUpdate(item, this);
             await Hooks.RunUpdateAsync(item, this);

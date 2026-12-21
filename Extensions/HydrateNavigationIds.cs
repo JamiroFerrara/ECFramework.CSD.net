@@ -89,6 +89,12 @@ public partial class EntityController<E> where E : class, new()
             if (nav == null)
                 continue;
 
+            // Find leaves collections empty: without loading the current links, the diff
+            // below removes nothing and re-adds every id, a duplicate key on the join table.
+            var entry = ctx.Entry(target).Collection(attr.Navigation);
+            if (!entry.IsLoaded)
+                entry.Load();
+
             var targetCollection = nav.GetValue(target) as IList;
             if (targetCollection == null)
                 continue;
@@ -183,27 +189,5 @@ public partial class EntityController<E> where E : class, new()
         if (value is string s && Guid.TryParse(s, out var parsed))
             return parsed;
         return Guid.Empty;
-    }
-
-    /// <summary>
-    /// Loads all navigation collections on a tracked entity so that M2M sync can
-    /// diff against the current associations rather than re-adding them.
-    /// </summary>
-    [NonAction]
-    public void LoadNavigations(object entity)
-    {
-        if (entity == null)
-            return;
-
-        foreach (var nav in ctx.Entry(entity).Navigations)
-        {
-            // Shadow navigations (the inverse side of a unidirectional M2M)
-            // have no CLR member and cannot be loaded via Load(); skip them.
-            if (nav.Metadata.PropertyInfo == null && nav.Metadata.FieldInfo == null)
-                continue;
-
-            if (!nav.IsLoaded)
-                nav.Load();
-        }
     }
 }
