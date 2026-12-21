@@ -44,6 +44,14 @@ public sealed class CacheReadAttribute : HookAttribute
     public CacheReadAttribute(Type entity) => Entity = entity;
 }
 
+// Names the timestamp property whose newest value is the ETag of a cached page. Returns null when
+// the entity has none, and the ETag then falls back to the row count.
+public sealed class CacheStampAttribute : HookAttribute
+{
+    public Type Entity { get; }
+    public CacheStampAttribute(Type entity) => Entity = entity;
+}
+
 // Global lifecycle hooks. A hook for T fires for every item that is a T, so one hook on an
 // interface covers every entity implementing it.
 public static class Hooks
@@ -60,6 +68,7 @@ public static class Hooks
     static readonly List<Func<object, IHookContext, Task>> logicalDelete = new();
     static readonly List<Action<Exception, IHookContext>> error = new();
     static readonly List<(Type Entity, Func<IHookContext, bool> Allow)> cacheRead = new();
+    static readonly List<(Type Entity, Func<Type, string?> Name)> cacheStamp = new();
 
     // ── Runners ──
     public static Task RunGetItem(object item, IHookContext context) => Run(getItem, item, context);
@@ -77,6 +86,9 @@ public static class Hooks
     // Caching is opt-in: with no hook for E, or none that allows this request, reads are never cached.
     public static bool CanCacheRead<E>(IHookContext context)
         => cacheRead.Any(h => h.Entity.IsAssignableFrom(typeof(E)) && h.Allow(context));
+
+    public static string? CacheStampProperty(Type entity)
+        => cacheStamp.Where(h => h.Entity.IsAssignableFrom(entity)).Select(h => h.Name(entity)).FirstOrDefault(n => n != null);
 
     static async Task Run(List<Func<object, IHookContext, Task>> hooks, object item, IHookContext context)
     {
@@ -104,6 +116,10 @@ public static class Hooks
         {
             case CacheReadAttribute read:
                 cacheRead.Add((read.Entity, BindDelegate<Func<IHookContext, bool>>(method, attribute)));
+                break;
+
+            case CacheStampAttribute stamp:
+                cacheStamp.Add((stamp.Entity, BindDelegate<Func<Type, string?>>(method, attribute)));
                 break;
 
             case ErrorAttribute:

@@ -465,9 +465,11 @@ public partial class EntityController<E> where E : class, new()
     [NonAction]
     private static PropertyInfo? TimestampProperty(Type type)
     {
-        var property = type.GetProperty("UpdatedAt")
-            ?? type.GetProperty("ModDate")
-            ?? type.GetProperty("CreatedAt");
+        var name = Hooks.CacheStampProperty(type);
+        if (name == null)
+            return null;
+
+        var property = type.GetProperty(name);
 
         if (property == null)
             return null;
